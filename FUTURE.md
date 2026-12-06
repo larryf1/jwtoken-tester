@@ -34,7 +34,7 @@ exposure, native TLS) are explicitly opt-in and must be labeled loudly.
 | 2 | Verification and `decode`/`verify` CLI | — | Shipped | `POST /verify` and both CLI commands shipped; introspection shipped with #3. |
 | 3 | Standards-compliant OAuth token endpoint + richer discovery | — | Shipped | Delivered in the unreleased release; authorization-code/PKCE remains deferred to #12. |
 | 4 | More algorithms + negative-token controls | — | Shipped | Delivered with `add-algorithms-and-negative-tokens`; see the shipped status and scope below. |
-| 5 | Claim/IdP profiles + `id_token`/`/userinfo` | M | High | Makes tokens resemble real gateways instead of hand-built maps. |
+| 5 | Claim/IdP profiles + `id_token`/`/userinfo` (partially shipped) | M | High | Six claim profiles shipped for `/token` and the CLI; OIDC work remains a candidate. |
 | 6 | JWKS caching headers | S | Medium | Cuts polling and enables realistic cache/rotation tests. |
 | 7 | Operability: logs, metrics, readiness, timeouts | S–M | Medium | Better CI/container behavior and incident debugging. |
 | 8 | Developer experience: served OpenAPI, CI examples, Helm/Testcontainers | S–M | Medium–High | Lowers adoption cost. |
@@ -188,22 +188,22 @@ route? Which algorithms do users actually need most?
 
 ## 5. Claim and IdP profiles, `id_token`, and `/userinfo`
 
-- **Status:** Candidate
+- **Status:** Partially shipped — claim profiles delivered by `add-claim-profiles`; remaining proposals below are candidates.
 - **Effort:** Medium
 - **Value:** High
 
-**Problem.** Every non-trivial gateway expects a particular claim shape. Users
-currently hand-build maps for Entra ID (`scp`, `roles`, `oid`, `tid`, `azp`,
-`ver`, `idtyp`), Auth0 (`permissions`, `scope`, `azp`), Keycloak
-(`realm_access.roles`, `resource_access`), Okta (`scp`, `groups`), and Cognito
-(`cognito:groups`, `token_use`, `username`). The existing `/v2/oauth/token`
-endpoint is one hard-coded profile.
+**Shipped.** `POST /token` and `print-token` support embedded claim profiles for
+Entra ID, Auth0, Keycloak, Okta, Cognito, and generic OAuth 2.0. Caller claims
+overlay the selected profile, replacing matching top-level claims in full;
+`sub` and `aud` remain caller-controlled. Profiles are not supported by
+`/oauth/token`.
+
+**Remaining problem.** OIDC-focused flows and process-wide/default claim behavior
+are still outside the shipped profile support. The existing `/v2/oauth/token`
+endpoint remains a separate, hard-coded profile.
 
 **Proposal.**
 
-- Add `profile` to `POST /token` and the CLI: `entra-id`, `auth0`, `keycloak`,
-  `okta`, `cognito`, and `generic-oauth2`. Ship presets as embedded data
-  (JSON/YAML) so they are auditable and easy to extend.
 - Add `DEFAULT_CLAIMS` / `CLAIMS_FILE` for claims that should appear on every
   token, plus `jti` by default with an opt-out, and optional `sid`, `nonce`, and
   `azp`.
@@ -212,9 +212,8 @@ endpoint is one hard-coded profile.
 - Allow per-request `ttl`/`expires_in` and a choice between `aud` as a string or
   an array.
 
-**Open questions.** Which profiles matter most? Should profile output be
-versioned to avoid accidental overlap? How much OIDC (`id_token`/`userinfo`)
-belongs in a JWT-focused test issuer?
+**Open question.** How much OIDC (`id_token`/`userinfo`) belongs in a JWT-focused
+test issuer?
 
 ## 6. JWKS caching headers
 

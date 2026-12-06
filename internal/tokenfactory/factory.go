@@ -27,6 +27,7 @@ var (
 
 type Request struct {
 	Claims         map[string]any `json:"claims"`
+	Profile        string         `json:"profile,omitempty"`
 	Alg            string         `json:"alg,omitempty"`
 	Headers        map[string]any `json:"headers,omitempty"`
 	KID            string         `json:"kid,omitempty"`
@@ -68,6 +69,11 @@ func (f *Factory) Mint(req *Request) (*Response, error) {
 		req = &Request{}
 	}
 
+	claims, profileErr := mergeProfileClaims(req.Profile, req.Claims)
+	if profileErr != nil {
+		return nil, profileErr
+	}
+
 	alg := keyring.AlgRS256
 	if req.Alg != "" {
 		alg = keyring.Algorithm(req.Alg)
@@ -103,7 +109,7 @@ func (f *Factory) Mint(req *Request) (*Response, error) {
 
 	var exp time.Time
 	expSet := false
-	for name, value := range req.Claims {
+	for name, value := range claims {
 		switch name {
 		case jwt.ExpirationKey:
 			t, err := ParseTimeValue(value, now)
