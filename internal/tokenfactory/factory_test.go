@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -212,6 +213,99 @@ func TestMintExplicitClaimsOverrideDefaults(t *testing.T) {
 	aud, ok := claims["aud"].([]any)
 	if !ok || len(aud) != 2 || aud[0] != "svc-a" || aud[1] != "svc-b" {
 		t.Fatalf("aud = %#v, want [svc-a svc-b]", claims["aud"])
+	}
+}
+
+func TestMintSupportsAllClaimProfiles(t *testing.T) {
+	f, ring := newTestFactory(t, keyring.AlgRS256)
+	wantClaims := map[string][]string{
+		"entra-id":       {"scp", "roles", "oid", "tid", "azp", "ver", "idtyp"},
+		"auth0":          {"permissions", "scope", "azp"},
+		"keycloak":       {"realm_access", "resource_access"},
+		"okta":           {"scp", "groups"},
+		"cognito":        {"cognito:groups", "token_use", "username"},
+		"generic-oauth2": {"client_id", "scope"},
+	}
+
+	for profile, names := range wantClaims {
+		t.Run(profile, func(t *testing.T) {
+			resp, err := f.Mint(&Request{Profile: profile})
+			if err != nil {
+				t.Fatalf("Mint() error = %v", err)
+			}
+			claims := mustParseRS256(t, ring, resp.AccessToken)
+			for _, name := range names {
+				if _, ok := claims[name]; !ok {
+					t.Errorf("profile %q missing claim %q", profile, name)
+				}
+			}
+			if _, ok := claims["sub"]; ok {
+				t.Errorf("profile %q unexpectedly seeded sub", profile)
+			}
+			if _, ok := claims["aud"]; ok {
+				t.Errorf("profile %q unexpectedly seeded aud", profile)
+			}
+		})
+	}
+}
+
+func TestMintClaimProfileMergeAndIsolation(t *testing.T) {
+	f, ring := newTestFactory(t, keyring.AlgRS256)
+	callerClaims := map[string]any{
+		"realm_access": map[string]any{"roles": []string{"custom-role"}},
+		"custom":       "kept",
+	}
+	resp, err := f.Mint(&Request{Profile: "keycloak", Claims: callerClaims})
+	if err != nil {
+		t.Fatalf("Mint() error = %v", err)
+	}
+	claims := mustParseRS256(t, ring, resp.AccessToken)
+	realmAccess, ok := claims["realm_access"].(map[string]any)
+	if !ok {
+		t.Fatalf("realm_access type = %T, want object", claims["realm_access"])
+	}
+	roles, ok := realmAccess["roles"].([]any)
+	if !ok || !reflect.DeepEqual(roles, []any{"custom-role"}) {
+		t.Fatalf("realm_access.roles = %#v, want caller's full replacement", realmAccess["roles"])
+	}
+	if claims["custom"] != "kept" {
+		t.Fatalf("custom = %v, want kept", claims["custom"])
+	}
+	if _, ok := claims["resource_access"]; !ok {
+		t.Fatal("resource_access profile claim was lost")
+	}
+
+	second, err := f.Mint(&Request{Profile: "keycloak"})
+	if err != nil {
+		t.Fatalf("Mint() without overrides error = %v", err)
+	}
+	secondClaims := mustParseRS256(t, ring, second.AccessToken)
+	secondRealm, ok := secondClaims["realm_access"].(map[string]any)
+	if !ok || !reflect.DeepEqual(secondRealm["roles"], []any{"user", "reader"}) {
+		t.Fatalf("second realm_access.roles = %#v, want original preset", secondClaims["realm_access"])
+	}
+}
+
+func TestMintRejectsUnknownClaimProfile(t *testing.T) {
+	f, _ := newTestFactory(t, keyring.AlgRS256)
+	_, err := f.Mint(&Request{Profile: "unknown"})
+	if !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("Mint() error = %v, want ErrInvalidRequest", err)
+	}
+}
+
+func TestMintWithoutProfileKeepsCallerClaims(t *testing.T) {
+	f, ring := newTestFactory(t, keyring.AlgRS256)
+	resp, err := f.Mint(&Request{Claims: map[string]any{"custom": "value"}})
+	if err != nil {
+		t.Fatalf("Mint() error = %v", err)
+	}
+	claims := mustParseRS256(t, ring, resp.AccessToken)
+	if claims["custom"] != "value" {
+		t.Fatalf("custom = %v, want value", claims["custom"])
+	}
+	if _, ok := claims["client_id"]; ok {
+		t.Fatal("profile claims were applied without a profile")
 	}
 }
 

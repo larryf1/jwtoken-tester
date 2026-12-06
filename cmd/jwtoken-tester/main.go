@@ -48,6 +48,7 @@ type printTokenConfig struct {
 	MaxTTL         time.Duration
 	Algorithms     string
 	Claims         string
+	Profile        string
 	Alg            string
 	Headers        string
 	RSABits        int
@@ -74,7 +75,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, logger *slog.
 	case "serve":
 		runServe(logger, args[2:])
 	case "print-token":
-		runPrintToken(logger, args[2:])
+		return runPrintToken(logger, args[2:], stdout)
 	case "decode":
 		return runDecodeCommand(args[2:], stdin, stdout, stderr)
 	case "verify":
@@ -343,7 +344,7 @@ func vcsRevision(info *debug.BuildInfo) string {
 	return revision
 }
 
-func runPrintToken(logger *slog.Logger, args []string) {
+func runPrintToken(logger *slog.Logger, args []string, stdout io.Writer) int {
 	fs := flag.NewFlagSet("print-token", flag.ExitOnError)
 	rsaBits := 2048
 	if raw := os.Getenv("RSA_BITS"); raw != "" {
@@ -351,7 +352,7 @@ func runPrintToken(logger *slog.Logger, args []string) {
 		if parseErr != nil {
 			if !hasFlag(args, "rsa-bits") {
 				logger.Error("invalid RSA_BITS", "error", "must be an integer")
-				os.Exit(1)
+				return 1
 			}
 		} else {
 			rsaBits = parsed
@@ -378,27 +379,28 @@ func runPrintToken(logger *slog.Logger, args []string) {
 	fs.StringVar(&cfg.DuplicateClaim, "duplicate-claim", "", "claim name to duplicate")
 	fs.StringVar(&cfg.HMACSecretFile, "hmac-secret-file", "", "file containing the HS256 shared secret (or HMAC_SECRET env)")
 	fs.StringVar(&cfg.Claims, "claims", "", `JSON object with custom claims (e.g. '{"sub":"user-1","roles":["admin"]}')`)
+	fs.StringVar(&cfg.Profile, "profile", "", "claim profile: entra-id, auth0, keycloak, okta, cognito, or generic-oauth2")
 	fs.StringVar(&cfg.Alg, "alg", "RS256", "signing algorithm: enabled asymmetric algorithm, HS256, or none")
 	fs.StringVar(&cfg.Headers, "headers", "", `JSON object with extra JOSE headers`)
 
 	if err := fs.Parse(args); err != nil {
-		return
+		return 2
 	}
 	if cfg.RSABits < 1024 {
 		logger.Error("invalid RSA_BITS", "error", "must be at least 1024")
-		os.Exit(1)
+		return 1
 	}
 
 	enabledAlgs := parseAlgorithms(cfg.Algorithms)
 	if len(enabledAlgs) == 0 {
 		logger.Error("no algorithms enabled")
-		os.Exit(1)
+		return 1
 	}
 
 	ring, err := keyring.New(cfg.MaxTTL, enabledAlgs, keyring.WithRSABits(cfg.RSABits))
 	if err != nil {
 		logger.Error("initializing key ring", "error", err)
-		os.Exit(1)
+		return 1
 	}
 
 	factory := tokenfactory.NewFactory(ring, cfg.Issuer, cfg.DefaultTTL, cfg.MaxTTL)
@@ -407,7 +409,7 @@ func runPrintToken(logger *slog.Logger, args []string) {
 		secret, err = os.ReadFile(cfg.HMACSecretFile)
 		if err != nil {
 			logger.Error("reading HMAC secret file", "error", err)
-			os.Exit(1)
+			return 1
 		}
 	}
 	if len(secret) > 0 {
@@ -418,7 +420,7 @@ func runPrintToken(logger *slog.Logger, args []string) {
 	if cfg.Claims != "" {
 		if err := json.Unmarshal([]byte(cfg.Claims), &claims); err != nil {
 			logger.Error("parsing claims", "error", err)
-			os.Exit(1)
+			return 1
 		}
 	}
 
@@ -426,11 +428,12 @@ func runPrintToken(logger *slog.Logger, args []string) {
 	if cfg.Headers != "" {
 		if err := json.Unmarshal([]byte(cfg.Headers), &headers); err != nil {
 			logger.Error("parsing headers", "error", err)
-			os.Exit(1)
+			return 1
 		}
 	}
 
 	resp, err := factory.Mint(&tokenfactory.Request{
+		Profile: cfg.Profile,
 		Claims:  claims,
 		Alg:     cfg.Alg,
 		Headers: headers,
@@ -438,10 +441,14 @@ func runPrintToken(logger *slog.Logger, args []string) {
 	})
 	if err != nil {
 		logger.Error("minting token", "error", err)
-		os.Exit(1)
+		return 1
 	}
 
-	fmt.Println(resp.AccessToken)
+	if _, err := fmt.Fprintln(stdout, resp.AccessToken); err != nil {
+		logger.Error("writing token", "error", err)
+		return 1
+	}
+	return 0
 }
 
 func hasFlag(args []string, name string) bool {

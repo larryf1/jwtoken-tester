@@ -1,0 +1,39 @@
+{
+  "entra-id": {
+    "scp": "read write",
+    "roles": ["reader", "writer"],
+    "oid": "00000000-0000-0000-0000-000000000001",
+    "tid": "00000000-0000-0000-0000-000000000002",
+    "azp": "test-client",
+    "ver": "2.0",
+    "idtyp": "user"
+  },
+  "auth0": {
+    "permissions": ["read:items", "write:items"],
+    "scope": "read:items write:items",
+    "azp": "test-client"
+  },
+  "keycloak": {
+    "realm_access": {
+      "roles": ["user", "reader"]
+    },
+    "resource_access": {
+      "test-client": {
+        "roles": ["read", "write"]
+      }
+    }
+  },
+  "okta": {
+    "scp": ["read", "write"],
+    "groups": ["users", "admins"]
+  },
+  "cognito": {
+    "cognito:groups": ["users", "admins"],
+    "token_use": "access",
+    "username": "test-user"
+  },
+  "generic-oauth2": {
+    "client_id": "test-client",
+    "scope": "read write"
+  }
+}

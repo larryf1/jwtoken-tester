@@ -220,7 +220,11 @@ The binary has these modes:
 - `print-token` — mint one token and print only the `access_token` to stdout, useful in shell
   scripts that cannot reach a running server:
   `jwtoken-tester print-token --claims '{"sub":"user-1","aud":["my-service"]}' --alg ES256`
-  It also accepts `--kid`, `--typ`, `--cty`, `--corrupt`, `--duplicate-claim`, and `--rsa-bits`.
+  Add `--profile entra-id` (or `auth0`, `keycloak`, `okta`, `cognito`, `generic-oauth2`) to seed
+  provider-shaped claims. `--claims` overlays the profile: matching top-level claims are replaced
+  in full, while other profile claims remain. Profiles do not set `sub` or `aud`, so supply those
+  through `--claims` when needed. It also accepts `--kid`, `--typ`, `--cty`, `--corrupt`,
+  `--duplicate-claim`, and `--rsa-bits`.
   `--alg none` creates an unsigned token; HS256 requires `HMAC_SECRET` or `--hmac-secret-file`
   containing at least 32 bytes.
 - `decode` — print a token's JOSE header and claims without keys, network access, or trust.
@@ -300,21 +304,26 @@ jwt.io does not support EdDSA/Ed25519 — an EdDSA token can't be signature-veri
 
 Request body is JSON (empty body mints an anonymous token with defaults):
 
-| Field     | Type             | Description                                                        |
-|-----------|------------------|--------------------------------------------------------------------|
-| `claims`  | object           | Arbitrary claim set; standard claims included                       |
-| `alg`     | string, optional | An enabled asymmetric algorithm; `none` requires negative mode; anything else → `400` |
-| `headers` | object, optional | Extra protected JOSE header parameters to embed                     |
-| `kid` | string, optional | Select a matching active or retired key, or request wrong `kid` in negative mode |
-| `typ` | string, optional | Protected `typ`; defaults to `JWT` |
-| `cty` | string, optional | Protected `cty` |
-| `corrupt` | string, optional | Negative control: `signature`, `payload`, `header`, `truncate`, `duplicate_claims` |
-| `duplicate_claim` | string, optional | Claim name for `duplicate_claims`; defaults to `sub` |
+| Field              | Type             | Description                                                        |
+|--------------------|------------------|--------------------------------------------------------------------|
+| `claims`           | object           | Arbitrary claim set; standard claims included                      |
+| `profile`          | string, optional | Base claim profile: `entra-id`, `auth0`, `keycloak`, `okta`, `cognito`, or `generic-oauth2` |
+| `alg`              | string, optional | An enabled asymmetric algorithm; `none` requires negative mode; anything else → `400` |
+| `headers`          | object, optional | Extra protected JOSE header parameters to embed                    |
+| `kid`              | string, optional | Select a matching active or retired key, or request wrong `kid` in negative mode |
+| `typ`              | string, optional | Protected `typ`; defaults to `JWT`                                 |
+| `cty`              | string, optional | Protected `cty`                                                    |
+| `corrupt`          | string, optional | Negative control: `signature`, `payload`, `header`, `truncate`, `duplicate_claims` |
+| `duplicate_claim`  | string, optional | Claim name for `duplicate_claims`; defaults to `sub`                |
 
 Rules:
 
 - `iss`, `iat`, `nbf` are injected automatically; explicit values in `claims` win
   (overriding `iss` enables negative-path issuer-mismatch tests).
+- `profile` seeds provider-specific claims; caller `claims` replace matching top-level profile
+  claims in full. Profiles never seed `sub` or `aud`, which remain caller-controlled.
+- Claim profiles are supported by `POST /token` and `print-token` only; `POST /oauth/token` does
+  not accept a profile and retains its separate OAuth client-credentials claim behavior.
 - `exp`, `iat`, and `nbf` accept epoch seconds (`1800000000`, `"1800000000"`), durations
   (`"90m"`, `"in 1h"`, negative for already-expired), or RFC 3339 timestamps.
 - Omitted `exp` means now + `DEFAULT_TTL`. Lifetimes beyond `MAX_TTL` are refused with `400`.

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -479,4 +480,112 @@ func TestVerifyTokenFromStdin(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("verify = %d, want 0; stderr: %s", code, stderr)
 	}
+}
+
+func runPrintTokenCLI(t *testing.T, args ...string) (int, string, string) {
+	t.Helper()
+	t.Setenv("RSA_BITS", "1024")
+	var stdout, stderr bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&stderr, nil))
+	allArgs := append([]string{"--alg", "none"}, args...)
+	code := runPrintToken(logger, allArgs, &stdout)
+	return code, stdout.String(), stderr.String()
+}
+
+func printTokenClaims(t *testing.T, output string) map[string]any {
+	t.Helper()
+	token := strings.TrimSpace(output)
+	_, claims, err := decodeCompactJWS(token)
+	if err != nil {
+		t.Fatalf("decodeCompactJWS() error = %v", err)
+	}
+	return claims
+}
+
+func TestPrintTokenClaimProfiles(t *testing.T) {
+	tests := []struct {
+		profile string
+		claims  []string
+	}{
+		{profile: "entra-id", claims: []string{"scp", "roles", "oid", "tid", "azp", "ver", "idtyp"}},
+		{profile: "auth0", claims: []string{"permissions", "scope", "azp"}},
+		{profile: "keycloak", claims: []string{"realm_access", "resource_access"}},
+		{profile: "okta", claims: []string{"scp", "groups"}},
+		{profile: "cognito", claims: []string{"cognito:groups", "token_use", "username"}},
+		{profile: "generic-oauth2", claims: []string{"client_id", "scope"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.profile, func(t *testing.T) {
+			code, output, stderr := runPrintTokenCLI(t, "--profile", tc.profile)
+			if code != 0 {
+				t.Fatalf("print-token = %d, want 0; stderr: %s", code, stderr)
+			}
+			claims := printTokenClaims(t, output)
+			for _, name := range tc.claims {
+				if _, ok := claims[name]; !ok {
+					t.Errorf("profile %q missing claim %q: %#v", tc.profile, name, claims)
+				}
+			}
+			for _, name := range []string{"sub", "aud"} {
+				if _, ok := claims[name]; ok {
+					t.Errorf("profile %q unexpectedly seeded %q", tc.profile, name)
+				}
+			}
+		})
+	}
+}
+
+func TestPrintTokenProfileCallerClaimsOverrideAndAdd(t *testing.T) {
+	code, output, stderr := runPrintTokenCLI(t,
+		"--profile", "keycloak",
+		"--claims", `{"realm_access":{"roles":["caller"]},"custom":"value"}`,
+	)
+	if code != 0 {
+		t.Fatalf("print-token = %d, want 0; stderr: %s", code, stderr)
+	}
+	claims := printTokenClaims(t, output)
+	realmAccess, ok := claims["realm_access"].(map[string]any)
+	if !ok {
+		t.Fatalf("realm_access = %#v, want object", claims["realm_access"])
+	}
+	if got := realmAccess["roles"]; !reflect.DeepEqual(got, []any{"caller"}) {
+		t.Errorf("realm_access.roles = %#v, want caller's full replacement", got)
+	}
+	if _, ok := realmAccess["other"]; ok {
+		t.Errorf("realm_access retained unexpected nested profile data: %#v", realmAccess)
+	}
+	if _, ok := claims["resource_access"]; !ok {
+		t.Error("caller override removed a different profile claim resource_access")
+	}
+	if got := claims["custom"]; got != "value" {
+		t.Errorf("custom = %#v, want value", got)
+	}
+}
+
+func TestPrintTokenWithoutProfileAndUnknownProfile(t *testing.T) {
+	t.Run("omitted profile", func(t *testing.T) {
+		code, output, stderr := runPrintTokenCLI(t, "--claims", `{"sub":"cli-user","custom":"value"}`)
+		if code != 0 {
+			t.Fatalf("print-token = %d, want 0; stderr: %s", code, stderr)
+		}
+		claims := printTokenClaims(t, output)
+		if claims["sub"] != "cli-user" || claims["custom"] != "value" {
+			t.Errorf("claims = %#v, caller claims not preserved", claims)
+		}
+		for _, name := range []string{"client_id", "realm_access", "cognito:groups"} {
+			if _, ok := claims[name]; ok {
+				t.Errorf("no-profile token unexpectedly contains profile claim %q", name)
+			}
+		}
+	})
+
+	t.Run("unknown profile", func(t *testing.T) {
+		code, _, stderr := runPrintTokenCLI(t, "--profile", "unknown")
+		if code == 0 {
+			t.Fatal("print-token with unknown profile succeeded, want non-zero exit")
+		}
+		if !strings.Contains(stderr, "unknown") {
+			t.Errorf("stderr = %q, want unknown-profile error", stderr)
+		}
+	})
 }

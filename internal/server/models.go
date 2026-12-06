@@ -57,7 +57,9 @@ type DiscoveryResponse struct {
 
 // TokenRequest is the request body for POST /token.
 type TokenRequest struct {
-	Claims         map[string]any `json:"claims,omitempty" description:"Arbitrary claim set; standard claims included" example:"sub:user-123,aud:my-service" swaggertype:"object,string"`
+	Claims map[string]any `json:"claims,omitempty" description:"Arbitrary claim set; standard claims included" example:"sub:user-123,aud:my-service" swaggertype:"object,string"`
+	// Profile selects a base claim set for POST /token; it is not supported by /oauth/token.
+	Profile        string         `json:"profile,omitempty" enums:"entra-id,auth0,keycloak,okta,cognito,generic-oauth2" description:"Optional base claim profile; caller claims replace matching top-level claims in full. Profiles do not set sub or aud" example:"entra-id"`
 	Alg            string         `json:"alg,omitempty" enum:"RS256,RS384,RS512,PS256,PS384,PS512,ES256,ES384,ES512,EdDSA,none" description:"Signing algorithm (must be enabled; negative controls require server opt-in)" example:"RS256"`
 	Headers        map[string]any `json:"headers,omitempty" description:"Extra protected JOSE header parameters to embed" example:"x-test-harness:run-7" swaggertype:"object,string"`
 	KID            string         `json:"kid,omitempty" description:"Protected key ID override" example:"key-123"`

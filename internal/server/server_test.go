@@ -484,6 +484,62 @@ func TestTokenEndpointRoundTripValidatedByGolangJWT(t *testing.T) {
 	}
 }
 
+func TestTokenEndpointClaimProfiles(t *testing.T) {
+	ts, _ := newTestServer(t, keyring.AlgRS256)
+	tests := []struct {
+		profile string
+		claims  []string
+	}{
+		{"entra-id", []string{"scp", "roles", "oid", "tid", "azp", "ver", "idtyp"}},
+		{"auth0", []string{"permissions", "scope", "azp"}},
+		{"keycloak", []string{"realm_access", "resource_access"}},
+		{"okta", []string{"scp", "groups"}},
+		{"cognito", []string{"cognito:groups", "token_use", "username"}},
+		{"generic-oauth2", []string{"client_id", "scope"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.profile, func(t *testing.T) {
+			body, err := json.Marshal(map[string]any{
+				"profile": tt.profile,
+				"claims": map[string]any{
+					"sub": "caller-subject",
+					"aud": "caller-audience",
+				},
+			})
+			if err != nil {
+				t.Fatalf("marshal request: %v", err)
+			}
+			resp, data := postJSON(t, ts.URL+"/token", string(body))
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("status = %d, body = %s", resp.StatusCode, data)
+			}
+			var minted tokenfactory.Response
+			if err := json.Unmarshal(data, &minted); err != nil {
+				t.Fatalf("decode response: %v", err)
+			}
+			claims := oauthTokenClaims(t, ts, minted.AccessToken, keyring.AlgRS256)
+			for _, name := range tt.claims {
+				if _, ok := claims[name]; !ok {
+					t.Errorf("profile %q missing claim %q", tt.profile, name)
+				}
+			}
+			audience, ok := claims["aud"].([]any)
+			if claims["sub"] != "caller-subject" || !ok || len(audience) != 1 || audience[0] != "caller-audience" {
+				t.Errorf("caller-owned claims = sub:%v aud:%v", claims["sub"], claims["aud"])
+			}
+		})
+	}
+}
+
+func TestTokenEndpointRejectsUnknownClaimProfile(t *testing.T) {
+	ts, _ := newTestServer(t, keyring.AlgRS256)
+	resp, data := postJSON(t, ts.URL+"/token", `{"profile":"unknown"}`)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400; body = %s", resp.StatusCode, data)
+	}
+}
+
 func TestOAuthV2TokenEndpointMintsClientClaims(t *testing.T) {
 	ts, _ := newTestServer(t, keyring.AlgRS256)
 	req, err := http.NewRequest(http.MethodPost, ts.URL+"/v2/oauth/token?%20Scope=capability1,capability2", nil)
