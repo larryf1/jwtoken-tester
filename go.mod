@@ -1,6 +1,6 @@
 module github.com/larryf1/jwtoken-tester/v2
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/golang-jwt/jwt/v5 v5.4.0
