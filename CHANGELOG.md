@@ -1,3 +1,15 @@
+## v2.7.0 (2026-12-14)
+
+### Features
+- feat: Claim and idp profiles (#30)
+
+### Other Changes
+- chore(deps): bump github.com/lestrrat-go/jwx/v4 from 4.7.1 to 4.7.2 (#31)
+- chore(deps): bump github.com/golang-jwt/jwt/v5 from 5.3.1 to 5.4.0 (#28)
+- chore(deps): bump github.com/lestrrat-go/jwx/v4 from 4.6.0 to 4.7.1 (#29)
+- chore(deps): bump actions/setup-go from 7.0.0 to 7.1.0 in the github-actions group across 1 directory (#27)
+- chore: update Go version to 1.27.4 and specify govulncheck version in Makefile
+
 ## v2.6.0 (2026-11-09)
 
 ### Features
